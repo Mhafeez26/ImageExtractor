@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FRAMERIFT — Video Frame Extractor</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0a;
+    --surface: #111111;
+    --surface2: #1a1a1a;
+    --border: #2a2a2a;
+    --accent: #e8ff47;
+    --accent2: #ff4757;
+    --accent3: #ff6b35;
+    --text: #f0f0f0;
+    --muted: #666;
+    --font-display: 'Bebas Neue', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+    --font-serif: 'Instrument Serif', serif;
+  }
+
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse 80% 60% at 50% -10%, rgba(232,255,71,0.06) 0%, transparent 60%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .noise {
+    position: fixed; inset: 0; opacity: 0.025;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 150px; pointer-events: none; z-index: 1;
+  }
+
+  .container { position: relative; z-index: 2; max-width: 1400px; margin: 0 auto; padding: 0 32px; }
+
+  header {
+    padding: 40px 0 20px;
+    display: flex; align-items: baseline; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo { font-family: var(--font-display); font-size: 42px; letter-spacing: 2px; color: var(--accent); line-height: 1; }
+  .logo span { color: var(--muted); font-size: 16px; font-family: var(--font-mono); letter-spacing: 0; margin-left: 12px; font-weight: 300; }
+  .tagline { font-size: 11px; color: var(--muted); letter-spacing: 3px; text-transform: uppercase; }
+
+  .hero {
+    padding: 80px 0 60px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 80px; align-items: start;
+  }
+
+  .hero-text h1 { font-family: var(--font-display); font-size: clamp(56px, 7vw, 100px); line-height: 0.9; margin-bottom: 24px; }
+  .hero-text h1 em { font-family: var(--font-serif); color: var(--accent); font-style: italic; font-size: 0.85em; }
+  .hero-text p { font-size: 13px; color: var(--muted); line-height: 1.8; max-width: 380px; font-weight: 300; }
+
+  /* ── Source Tabs ── */
+  .source-tabs {
+    display: flex; gap: 1px; background: var(--border); margin-bottom: 0;
+    border: 1px solid var(--border); border-bottom: none;
+  }
+
+  .tab-btn {
+    flex: 1; padding: 14px 20px;
+    background: var(--surface); border: none;
+    color: var(--muted); font-family: var(--font-mono); font-size: 12px;
+    letter-spacing: 2px; text-transform: uppercase; cursor: pointer;
+    transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+
+  .tab-btn.active { background: var(--surface2); color: var(--accent); }
+  .tab-btn:hover:not(.active) { background: var(--surface2); color: var(--text); }
+
+  .tab-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* ── Input Panels ── */
+  .input-panel {
+    border: 1px solid var(--border); background: var(--surface);
+    display: none;
+  }
+  .input-panel.active { display: block; }
+
+  /* Upload panel */
+  .upload-zone {
+    padding: 48px; position: relative; cursor: pointer;
+    transition: all 0.3s ease; overflow: hidden;
+  }
+  .upload-zone::before {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(232,255,71,0.03) 0%, transparent 60%);
+    opacity: 0; transition: opacity 0.3s;
+  }
+  .upload-zone:hover::before, .upload-zone.dragover::before { opacity: 1; }
+  .upload-zone:hover, .upload-zone.dragover { border-color: var(--accent); background: var(--surface2); }
+  .upload-zone.dragover { border-style: dashed; transform: scale(1.01); }
+
+  .upload-icon { width: 64px; height: 64px; margin-bottom: 20px; display: block; }
+  .upload-zone h3 { font-family: var(--font-display); font-size: 28px; letter-spacing: 1px; margin-bottom: 8px; }
+  .upload-zone p { font-size: 12px; color: var(--muted); font-weight: 300; line-height: 1.6; }
+  .upload-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+
+  .corner-mark { position: absolute; font-size: 10px; color: var(--accent); font-family: var(--font-mono); letter-spacing: 2px; }
+  .corner-mark.tl { top: 12px; left: 12px; }
+  .corner-mark.br { bottom: 12px; right: 12px; }
+
+  /* URL panel */
+  .url-panel-inner { padding: 32px; }
+
+  .url-input-row {
+    display: flex; gap: 0;
+    border: 1px solid var(--border); transition: border-color 0.2s;
+  }
+  .url-input-row:focus-within { border-color: var(--accent); }
+
+  .url-platform-icon {
+    width: 48px; display: flex; align-items: center; justify-content: center;
+    background: var(--surface2); flex-shrink: 0;
+    border-right: 1px solid var(--border);
+  }
+  .url-platform-icon svg { width: 18px; height: 18px; }
+
+  .url-input {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-family: var(--font-mono); font-size: 13px;
+    padding: 14px 16px;
+  }
+  .url-input::placeholder { color: var(--muted); }
+
+  .btn-fetch-info {
+    padding: 0 20px; background: var(--surface2); border: none;
+    border-left: 1px solid var(--border);
+    color: var(--muted); font-family: var(--font-mono); font-size: 11px;
+    letter-spacing: 1px; cursor: pointer; transition: all 0.2s; white-space: nowrap;
+  }
+  .btn-fetch-info:hover { color: var(--accent); }
+
+  .url-hint { margin-top: 10px; font-size: 11px; color: var(--muted); line-height: 1.6; }
+  .url-hint span { color: var(--accent); opacity: 0.7; }
+
+  /* Video preview card */
+  .video-preview {
+    display: none; margin-top: 20px;
+    border: 1px solid rgba(232,255,71,0.15); background: rgba(232,255,71,0.04);
+    padding: 16px; gap: 16px;
+  }
+  .video-preview.show { display: flex; }
+
+  .preview-thumb {
+    width: 120px; height: 68px; object-fit: cover; flex-shrink: 0;
+    border: 1px solid var(--border);
+  }
+  .preview-thumb-placeholder {
+    width: 120px; height: 68px; flex-shrink: 0;
+    background: var(--surface2); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .preview-meta { flex: 1; overflow: hidden; }
+  .preview-title {
+    font-size: 13px; color: var(--text); font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 6px;
+  }
+  .preview-sub { font-size: 11px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+  .preview-sub em { color: var(--accent); font-style: normal; }
+
+  .platform-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 8px; background: rgba(232,255,71,0.08);
+    border: 1px solid rgba(232,255,71,0.15);
+    font-size: 10px; color: var(--accent); letter-spacing: 1px;
+    text-transform: uppercase; margin-bottom: 8px;
+  }
+
+  /* Shared file-selected bar */
+  .file-selected {
+    display: none; padding: 12px 16px;
+    background: rgba(232,255,71,0.07); border-top: 1px solid rgba(232,255,71,0.2);
+    align-items: center; gap: 12px;
+  }
+  .file-selected.show { display: flex; }
+  .file-selected span { font-size: 12px; color: var(--accent); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-selected .file-size { color: var(--muted); flex-shrink: 0; }
+
+  /* Extract button */
+  .btn-extract {
+    display: block; width: 100%; margin-top: 20px; padding: 18px;
+    background: var(--accent); color: #0a0a0a; border: none;
+    font-family: var(--font-display); font-size: 22px; letter-spacing: 3px;
+    cursor: pointer; transition: all 0.2s; position: relative; overflow: hidden;
+  }
+  .btn-extract:hover:not(:disabled) { background: #d4eb30; transform: translateY(-1px); box-shadow: 0 8px 30px rgba(232,255,71,0.2); }
+  .btn-extract:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-extract .btn-text { position: relative; z-index: 1; }
+
+  /* Progress */
+  .progress-section { display: none; padding: 40px 0; border-top: 1px solid var(--border); }
+  .progress-section.show { display: block; }
+
+  .progress-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
+  .progress-header h3 { font-family: var(--font-display); font-size: 22px; letter-spacing: 1px; color: var(--accent); }
+  .progress-status { font-size: 11px; color: var(--muted); letter-spacing: 2px; }
+
+  .progress-bar-track { height: 3px; background: var(--border); position: relative; overflow: hidden; }
+  .progress-bar-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s; position: relative; }
+  .progress-bar-fill::after {
+    content: ''; position: absolute; right: 0; top: 0; height: 100%; width: 60px;
+    background: linear-gradient(to right, transparent, rgba(255,255,255,0.4));
+    animation: shimmer 1s infinite;
+  }
+
+  @keyframes shimmer { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+  .progress-indeterminate .progress-bar-fill {
+    width: 40% !important;
+    animation: slide-progress 1.5s ease-in-out infinite;
+  }
+  @keyframes slide-progress { 0% { transform: translateX(-150%); } 100% { transform: translateX(350%); } }
+
+  /* Stats */
+  .stats-grid { display: none; grid-template-columns: repeat(5, 1fr); gap: 1px; background: var(--border); margin: 40px 0; border: 1px solid var(--border); }
+  .stats-grid.show { display: grid; }
+  .stat-card { background: var(--surface); padding: 24px; text-align: center; }
+  .stat-value { font-family: var(--font-display); font-size: 28px; color: var(--accent); letter-spacing: 1px; display: block; line-height: 1; margin-bottom: 6px; }
+  .stat-label { font-size: 10px; color: var(--muted); letter-spacing: 3px; text-transform: uppercase; }
+
+  /* Source info bar */
+  .source-info {
+    display: none; padding: 12px 20px; margin-bottom: 0;
+    background: rgba(255,107,53,0.06); border: 1px solid rgba(255,107,53,0.15);
+    border-bottom: none; align-items: center; gap: 12px;
+  }
+  .source-info.show { display: flex; }
+  .source-info-icon { color: var(--accent3); }
+  .source-info-text { font-size: 12px; color: var(--muted); flex: 1; }
+  .source-info-text strong { color: var(--text); }
+
+  /* Frames */
+  .frames-section { display: none; padding: 0 0 80px; }
+  .frames-section.show { display: block; }
+
+  .frames-toolbar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 20px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    margin-bottom: 32px; gap: 20px; flex-wrap: wrap;
+  }
+
+  .frames-count { font-family: var(--font-display); font-size: 20px; letter-spacing: 1px; }
+  .frames-count em { color: var(--accent); font-style: normal; }
+
+  .toolbar-controls { display: flex; gap: 12px; align-items: center; }
+
+  .size-btns { display: flex; gap: 1px; background: var(--border); }
+  .size-btn {
+    padding: 8px 14px; background: var(--surface); border: none;
+    color: var(--muted); font-family: var(--font-mono); font-size: 11px;
+    cursor: pointer; letter-spacing: 1px; transition: all 0.15s;
+  }
+  .size-btn.active, .size-btn:hover { background: var(--surface2); color: var(--accent); }
+
+  .filter-input {
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); padding: 8px 14px; font-family: var(--font-mono);
+    font-size: 11px; outline: none; width: 180px; transition: border-color 0.2s;
+  }
+  .filter-input:focus { border-color: var(--accent); }
+  .filter-input::placeholder { color: var(--muted); }
+
+  .btn-download-all {
+    padding: 8px 20px; background: transparent; border: 1px solid var(--accent);
+    color: var(--accent); font-family: var(--font-mono); font-size: 11px;
+    letter-spacing: 2px; cursor: pointer; text-transform: uppercase; transition: all 0.2s;
+  }
+  .btn-download-all:hover { background: var(--accent); color: #0a0a0a; }
+
+  .frames-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 3px; transition: grid-template-columns 0.3s; }
+  .frames-grid.size-sm { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .frames-grid.size-md { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .frames-grid.size-lg { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+
+  .frame-item { position: relative; aspect-ratio: 16/9; overflow: hidden; background: var(--surface); cursor: pointer; }
+  .frame-item img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.3s, opacity 0.3s; opacity: 0; }
+  .frame-item img.loaded { opacity: 1; }
+  .frame-item:hover img { transform: scale(1.05); }
+
+  .frame-overlay {
+    position: absolute; inset: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 50%);
+    opacity: 0; transition: opacity 0.2s;
+    display: flex; align-items: flex-end; padding: 8px;
+  }
+  .frame-item:hover .frame-overlay { opacity: 1; }
+  .frame-num { font-size: 10px; color: var(--accent); font-family: var(--font-mono); letter-spacing: 1px; }
+
+  .frame-dl-btn {
+    position: absolute; top: 8px; right: 8px; width: 28px; height: 28px;
+    background: var(--accent); border: none; cursor: pointer;
+    display: none; align-items: center; justify-content: center; transition: transform 0.15s;
+  }
+  .frame-item:hover .frame-dl-btn { display: flex; }
+  .frame-dl-btn:hover { transform: scale(1.1); }
+  .frame-dl-btn svg { width: 14px; height: 14px; fill: #0a0a0a; }
+
+  .load-more-zone { display: none; text-align: center; padding: 40px 0; }
+  .load-more-zone.show { display: block; }
+
+  .btn-load-more {
+    padding: 14px 40px; background: transparent; border: 1px solid var(--border);
+    color: var(--muted); font-family: var(--font-mono); font-size: 12px;
+    letter-spacing: 3px; text-transform: uppercase; cursor: pointer; transition: all 0.2s;
+  }
+  .btn-load-more:hover { border-color: var(--accent); color: var(--accent); }
+  .load-more-info { margin-top: 12px; font-size: 11px; color: var(--muted); }
+
+  /* Lightbox */
+  .lightbox { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 1000; align-items: center; justify-content: center; padding: 20px; }
+  .lightbox.show { display: flex; }
+  .lightbox-inner { position: relative; max-width: 90vw; max-height: 90vh; display: flex; flex-direction: column; gap: 12px; }
+  .lightbox-inner img { max-width: 100%; max-height: 80vh; object-fit: contain; display: block; }
+  .lightbox-info { display: flex; justify-content: space-between; align-items: center; }
+  .lightbox-frame-id { font-family: var(--font-display); font-size: 20px; letter-spacing: 2px; color: var(--accent); }
+  .lightbox-nav { display: flex; gap: 8px; }
+  .lb-nav-btn { width: 36px; height: 36px; background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; }
+  .lb-nav-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .lb-close { position: absolute; top: -40px; right: 0; width: 32px; height: 32px; background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: color 0.15s; }
+  .lb-close:hover { color: var(--accent2); }
+
+  /* Toasts */
+  .toast {
+    display: none; position: fixed; top: 24px; right: 24px;
+    padding: 14px 20px; font-size: 12px; font-family: var(--font-mono);
+    letter-spacing: 1px; z-index: 2000; max-width: 360px;
+    animation: slideIn 0.3s ease;
+  }
+  .toast.show { display: block; }
+  .toast.error { background: var(--accent2); color: white; }
+  .toast.info { background: var(--surface2); color: var(--accent); border: 1px solid var(--accent); }
+
+  @keyframes slideIn { from { transform: translateX(120%); } to { transform: translateX(0); } }
+
+  .reset-btn { display: none; margin-top: 12px; padding: 10px 20px; background: transparent; border: 1px solid var(--border); color: var(--muted); font-family: var(--font-mono); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; cursor: pointer; transition: all 0.2s; width: 100%; }
+  .reset-btn.show { display: block; }
+  .reset-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  /* Spinner inline */
+  .spin {
+    display: inline-block; width: 12px; height: 12px;
+    border: 1.5px solid rgba(232,255,71,0.3); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; gap: 40px; } .stats-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 600px) { .container { padding: 0 16px; } .stats-grid { grid-template-columns: 1fr 1fr; } .frames-toolbar { flex-direction: column; align-items: flex-start; } }
+</style>
+</head>
+<body>
+
+<div class="noise"></div>
+
+<div class="container">
+  <header>
+    <div class="logo">FRAMERIFT <span>v2.0</span></div>
+    <div class="tagline">Video → Frame Sequence Extractor</div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-text">
+      <h1>EVERY<br><em>single</em><br>FRAME.</h1>
+      <p>Upload a video file or paste any YouTube, Instagram, Twitter, TikTok, or direct video URL — extract every individual frame as a high-quality JPEG instantly.</p>
+    </div>
+
+    <div>
+      <!-- Source tabs -->
+      <div class="source-tabs">
+        <button class="tab-btn active" id="tabUpload" onclick="switchTab('upload')">
+          <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="1" y="2" width="14" height="12" rx="1" stroke="currentColor" stroke-width="1.2"/>
+            <path d="M8 10V5M5 8l3-3 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+          </svg>
+          FILE UPLOAD
+        </button>
+        <button class="tab-btn" id="tabUrl" onclick="switchTab('url')">
+          <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M6 8a3 3 0 0 0 3 3l2-2a2.12 2.12 0 0 0-3-3L7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+            <path d="M10 8a3 3 0 0 0-3-3L5 7a2.12 2.12 0 0 0 3 3l1-1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+          </svg>
+          URL / YOUTUBE
+        </button>
+      </div>
+
+      <!-- Upload panel -->
+      <div class="input-panel active" id="panelUpload">
+        <div class="upload-zone" id="uploadZone">
+          <span class="corner-mark tl">// INPUT</span>
+          <span class="corner-mark br">DRAG OR CLICK</span>
+          <input type="file" id="videoInput" accept="video/*">
+          <svg class="upload-icon" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="4" y="12" width="56" height="40" rx="2" stroke="#e8ff47" stroke-width="1.5"/>
+            <polygon points="26,22 26,42 44,32" fill="#e8ff47" opacity="0.6"/>
+            <circle cx="52" cy="16" r="6" fill="#e8ff47" opacity="0.15" stroke="#e8ff47" stroke-width="1"/>
+            <line x1="52" y1="13" x2="52" y2="19" stroke="#e8ff47" stroke-width="1.5"/>
+            <line x1="49" y1="16" x2="55" y2="16" stroke="#e8ff47" stroke-width="1.5"/>
+          </svg>
+          <h3>DROP VIDEO HERE</h3>
+          <p>MP4 · AVI · MOV · MKV · WebM<br>Max size: 2GB</p>
+        </div>
+        <div class="file-selected" id="fileSelected">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <rect x="1" y="2" width="14" height="12" rx="1" stroke="#e8ff47" stroke-width="1.2"/>
+            <path d="M5 7l2 2 4-3" stroke="#e8ff47" stroke-width="1.2" stroke-linecap="round"/>
+          </svg>
+          <span id="fileName">—</span>
+          <span class="file-size" id="fileSize">—</span>
+        </div>
+      </div>
+
+      <!-- URL panel -->
+      <div class="input-panel" id="panelUrl">
+        <div class="url-panel-inner">
+          <div class="url-input-row">
+            <div class="url-platform-icon" id="platformIcon">
+              <!-- default link icon -->
+              <svg viewBox="0 0 18 18" fill="none" stroke="#666" stroke-width="1.3">
+                <path d="M7 9a3 3 0 0 0 4 0l2-2a2.83 2.83 0 0 0-4-4L8 4"/>
+                <path d="M11 9a3 3 0 0 0-4 0L5 11a2.83 2.83 0 0 0 4 4l1-1"/>
+              </svg>
+            </div>
+            <input class="url-input" id="urlInput" type="url"
+              placeholder="https://youtube.com/watch?v=...  or any direct video URL">
+            <button class="btn-fetch-info" id="fetchInfoBtn" onclick="fetchVideoInfo()">
+              PREVIEW
+            </button>
+          </div>
+
+          <p class="url-hint">
+            Supports: <span>YouTube</span> · <span>Instagram</span> · <span>Twitter/X</span> ·
+            <span>TikTok</span> · <span>Facebook</span> · <span>Vimeo</span> · <span>Direct .mp4 URLs</span> · 1000+ sites
+          </p>
+
+          <!-- Video preview -->
+          <div class="video-preview" id="videoPreview">
+            <img class="preview-thumb" id="previewThumb" src="" alt="" onerror="this.style.display='none'">
+            <div class="preview-meta">
+              <div class="platform-badge" id="previewPlatform">—</div>
+              <div class="preview-title" id="previewTitle">—</div>
+              <div class="preview-sub">
+                <span>By <em id="previewUploader">—</em></span>
+                <span>Duration: <em id="previewDuration">—</em></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn-extract" id="extractBtn" disabled>
+        <span class="btn-text">EXTRACT FRAMES</span>
+      </button>
+
+      <button class="reset-btn" id="resetBtn">↺ Reset &amp; Start Over</button>
+    </div>
+  </section>
+
+  <div class="progress-section" id="progressSection">
+    <div class="progress-header">
+      <h3 id="progressTitle">PROCESSING VIDEO</h3>
+      <span class="progress-status" id="progressStatus">UPLOADING...</span>
+    </div>
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" id="progressFill"></div>
+    </div>
+  </div>
+
+  <!-- Source info bar shown after extraction -->
+  <div class="source-info" id="sourceInfo">
+    <span class="source-info-icon">▶</span>
+    <span class="source-info-text" id="sourceInfoText">—</span>
+  </div>
+
+  <div class="stats-grid" id="statsGrid">
+    <div class="stat-card">
+      <span class="stat-value" id="statFrames">—</span>
+      <span class="stat-label">Total Frames</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value" id="statFps">—</span>
+      <span class="stat-label">FPS</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value" id="statRes">—</span>
+      <span class="stat-label">Resolution</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value" id="statDuration">—</span>
+      <span class="stat-label">Duration (s)</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value" id="statElapsed">—</span>
+      <span class="stat-label">Process Time (s)</span>
+    </div>
+  </div>
+
+  <section class="frames-section" id="framesSection">
+    <div class="frames-toolbar">
+      <div class="frames-count">
+        Showing <em id="showingCount">0</em> of <em id="totalCount">0</em> frames
+      </div>
+      <div class="toolbar-controls">
+        <input class="filter-input" id="filterInput" type="text" placeholder="Filter by frame #...">
+        <div class="size-btns">
+          <button class="size-btn" data-size="sm">SM</button>
+          <button class="size-btn active" data-size="md">MD</button>
+          <button class="size-btn" data-size="lg">LG</button>
+        </div>
+        <button class="btn-download-all" id="downloadAllBtn">↓ Download All</button>
+      </div>
+    </div>
+
+    <div class="frames-grid size-md" id="framesGrid"></div>
+
+    <div class="load-more-zone" id="loadMoreZone">
+      <button class="btn-load-more" id="loadMoreBtn">LOAD MORE FRAMES</button>
+      <p class="load-more-info" id="loadMoreInfo"></p>
+    </div>
+  </section>
+</div>
+
+<!-- Lightbox -->
+<div class="lightbox" id="lightbox">
+  <div class="lightbox-inner">
+    <button class="lb-close" id="lbClose">✕</button>
+    <img id="lbImage" src="" alt="">
+    <div class="lightbox-info">
+      <span class="lightbox-frame-id" id="lbFrameId">FRAME 0000</span>
+      <div class="lightbox-nav">
+        <button class="lb-nav-btn" id="lbPrev">‹</button>
+        <button class="lb-nav-btn" id="lbNext">›</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API_BASE = "http://localhost:3000";
+const BATCH_SIZE = 100;
+
+let allFrames = [], filteredFrames = [];
+let displayedCount = 0, currentSession = null;
+let lbIndex = 0, filterTimeout = null;
+let activeTab = "upload"; // "upload" | "url"
+let urlVideoReady = false;
+
+// DOM refs
+const videoInput    = document.getElementById("videoInput");
+const uploadZone    = document.getElementById("uploadZone");
+const fileSelected  = document.getElementById("fileSelected");
+const fileName      = document.getElementById("fileName");
+const fileSize      = document.getElementById("fileSize");
+const extractBtn    = document.getElementById("extractBtn");
+const resetBtn      = document.getElementById("resetBtn");
+const progressSection = document.getElementById("progressSection");
+const progressFill  = document.getElementById("progressFill");
+const progressStatus= document.getElementById("progressStatus");
+const progressTitle = document.getElementById("progressTitle");
+const statsGrid     = document.getElementById("statsGrid");
+const framesSection = document.getElementById("framesSection");
+const framesGrid    = document.getElementById("framesGrid");
+const loadMoreZone  = document.getElementById("loadMoreZone");
+const loadMoreBtn   = document.getElementById("loadMoreBtn");
+const loadMoreInfo  = document.getElementById("loadMoreInfo");
+const showingCount  = document.getElementById("showingCount");
+const totalCount    = document.getElementById("totalCount");
+const filterInput   = document.getElementById("filterInput");
+const lightbox      = document.getElementById("lightbox");
+const lbImage       = document.getElementById("lbImage");
+const lbFrameId     = document.getElementById("lbFrameId");
+const lbClose       = document.getElementById("lbClose");
+const lbPrev        = document.getElementById("lbPrev");
+const lbNext        = document.getElementById("lbNext");
+const toast         = document.getElementById("toast");
+const downloadAllBtn= document.getElementById("downloadAllBtn");
+const urlInput      = document.getElementById("urlInput");
+const videoPreview  = document.getElementById("videoPreview");
+const sourceInfo    = document.getElementById("sourceInfo");
+const sourceInfoText= document.getElementById("sourceInfoText");
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+function formatBytes(b) {
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b/1024).toFixed(1) + " KB";
+  return (b/1048576).toFixed(1) + " MB";
+}
+
+function formatDuration(s) {
+  if (!s) return "—";
+  const m = Math.floor(s/60), sec = Math.round(s%60);
+  return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
+}
+
+function showToast(msg, type = "error") {
+  toast.textContent = msg;
+  toast.className = `toast ${type} show`;
+  setTimeout(() => toast.classList.remove("show"), 4500);
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────────
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById("tabUpload").classList.toggle("active", tab === "upload");
+  document.getElementById("tabUrl").classList.toggle("active", tab === "url");
+  document.getElementById("panelUpload").classList.toggle("active", tab === "upload");
+  document.getElementById("panelUrl").classList.toggle("active", tab === "url");
+
+  if (tab === "upload") {
+    extractBtn.disabled = !videoInput.files[0];
+  } else {
+    extractBtn.disabled = !urlVideoReady;
+  }
+}
+
+// ── Platform icon detection ───────────────────────────────────────────────────
+const PLATFORM_ICONS = {
+  youtube:   `<svg viewBox="0 0 18 18" fill="none"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h11A1.5 1.5 0 0 1 16 5.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 2 12.5v-7Z" fill="#FF0000" opacity="0.9"/><path d="M7.5 7l3 2-3 2V7Z" fill="white"/></svg>`,
+  instagram: `<svg viewBox="0 0 18 18" fill="none"><rect x="2" y="2" width="14" height="14" rx="4" stroke="url(#ig)" stroke-width="1.3"/><circle cx="9" cy="9" r="3" stroke="url(#ig)" stroke-width="1.3"/><circle cx="13" cy="5" r="0.8" fill="#E1306C"/><defs><linearGradient id="ig" x1="2" y1="16" x2="16" y2="2" gradientUnits="userSpaceOnUse"><stop stop-color="#F58529"/><stop offset="0.5" stop-color="#DD2A7B"/><stop offset="1" stop-color="#515BD4"/></linearGradient></defs></svg>`,
+  twitter:   `<svg viewBox="0 0 18 18" fill="none"><path d="M14 3H16.5L11.25 8.9L17.5 16H12.6L8.75 11L4.35 16H1.85L7.45 9.7L1.5 3H6.5L10.05 7.65L14 3ZM13.15 14.5H14.5L5.9 4.4H4.45L13.15 14.5Z" fill="#1DA1F2"/></svg>`,
+  tiktok:    `<svg viewBox="0 0 18 18" fill="none"><path d="M12 2a4 4 0 0 0 4 4v3a7 7 0 0 1-4-1.3V12a5 5 0 1 1-5-5v3a2 2 0 1 0 2 2V2h3Z" fill="white"/></svg>`,
+  vimeo:     `<svg viewBox="0 0 18 18" fill="none"><path d="M14.5 6c0 3-3 7-5 7S7 8 6.5 7C6 5.8 5 3 4 4l-.8-.8C4.3 2 7 2 7.5 5c.2 1.3 1 4 2 4 1 0 2.5-2 2.5-3C12 5 11 4.5 10 5V2c4 0 4.5 4 4.5 4Z" fill="#1AB7EA"/></svg>`,
+  default:   `<svg viewBox="0 0 18 18" fill="none" stroke="#666" stroke-width="1.3"><path d="M7 9a3 3 0 0 0 4 0l2-2a2.83 2.83 0 0 0-4-4L8 4"/><path d="M11 9a3 3 0 0 0-4 0L5 11a2.83 2.83 0 0 0 4 4l1-1"/></svg>`
+};
+
+function detectPlatform(url) {
+  url = url.toLowerCase();
+  if (url.includes("youtube.com") || url.includes("youtu.be")) return "youtube";
+  if (url.includes("instagram.com")) return "instagram";
+  if (url.includes("twitter.com") || url.includes("x.com")) return "twitter";
+  if (url.includes("tiktok.com")) return "tiktok";
+  if (url.includes("vimeo.com")) return "vimeo";
+  return "default";
+}
+
+urlInput.addEventListener("input", () => {
+  const url = urlInput.value.trim();
+  const platform = detectPlatform(url);
+  document.getElementById("platformIcon").innerHTML = PLATFORM_ICONS[platform];
+
+  // Reset preview if URL changed significantly
+  videoPreview.classList.remove("show");
+  urlVideoReady = false;
+  extractBtn.disabled = true;
+
+  // Enable extract directly if it looks like a direct video URL
+  if (url.match(/\.(mp4|webm|mkv|avi|mov)(\?.*)?$/i) && url.startsWith("http")) {
+    urlVideoReady = true;
+    extractBtn.disabled = false;
+  }
+});
+
+urlInput.addEventListener("keydown", e => {
+  if (e.key === "Enter") fetchVideoInfo();
+});
+
+// ── Fetch video info (preview) ────────────────────────────────────────────────
+async function fetchVideoInfo() {
+  const url = urlInput.value.trim();
+  if (!url) return;
+
+  const btn = document.getElementById("fetchInfoBtn");
+  btn.innerHTML = '<span class="spin"></span>';
+  btn.disabled = true;
+
+  try {
+    const res = await fetch(`${API_BASE}/video-info`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url })
+    });
+    const info = await res.json();
+    if (!res.ok) throw new Error(info.error || "Could not fetch info");
+
+    // Fill preview
+    document.getElementById("previewThumb").src = info.thumbnail || "";
+    document.getElementById("previewTitle").textContent = info.title || "Unknown";
+    document.getElementById("previewUploader").textContent = info.uploader || "—";
+    document.getElementById("previewDuration").textContent = formatDuration(info.duration);
+    document.getElementById("previewPlatform").textContent = info.platform || "Video";
+    videoPreview.classList.add("show");
+
+    urlVideoReady = true;
+    extractBtn.disabled = false;
+    showToast("Video found — ready to extract!", "info");
+
+  } catch (e) {
+    showToast(e.message || "Could not fetch video info.");
+  } finally {
+    btn.textContent = "PREVIEW";
+    btn.disabled = false;
+  }
+}
+
+// ── File upload handlers ──────────────────────────────────────────────────────
+uploadZone.addEventListener("dragover", e => { e.preventDefault(); uploadZone.classList.add("dragover"); });
+uploadZone.addEventListener("dragleave", () => uploadZone.classList.remove("dragover"));
+uploadZone.addEventListener("drop", e => {
+  e.preventDefault();
+  uploadZone.classList.remove("dragover");
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith("video/")) {
+    videoInput.files = e.dataTransfer.files;
+    handleFileSelect(file);
+  } else { showToast("Please drop a valid video file."); }
+});
+
+videoInput.addEventListener("change", () => { if (videoInput.files[0]) handleFileSelect(videoInput.files[0]); });
+
+function handleFileSelect(file) {
+  fileName.textContent = file.name;
+  fileSize.textContent = formatBytes(file.size);
+  fileSelected.classList.add("show");
+  extractBtn.disabled = false;
+}
+
+// ── Extract ───────────────────────────────────────────────────────────────────
+extractBtn.addEventListener("click", async () => {
+  if (activeTab === "upload") {
+    await doExtractFile();
+  } else {
+    await doExtractUrl();
+  }
+});
+
+function resetUI() {
+  extractBtn.disabled = true;
+  resetBtn.classList.remove("show");
+  progressSection.classList.add("show");
+  progressFill.style.width = "0%";
+  progressSection.querySelector(".progress-bar-track").classList.add("progress-indeterminate");
+  statsGrid.classList.remove("show");
+  framesSection.classList.remove("show");
+  sourceInfo.classList.remove("show");
+  framesGrid.innerHTML = "";
+  allFrames = []; filteredFrames = []; displayedCount = 0;
+}
+
+async function doExtractFile() {
+  const file = videoInput.files[0];
+  if (!file) return;
+
+  resetUI();
+  progressTitle.textContent = "UPLOADING VIDEO";
+  progressStatus.textContent = "UPLOADING...";
+
+  const formData = new FormData();
+  formData.append("video", file);
+
+  try {
+    progressStatus.textContent = "EXTRACTING FRAMES...";
+    progressTitle.textContent = "PROCESSING VIDEO";
+
+    const res = await fetch(`${API_BASE}/extract`, { method: "POST", body: formData });
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Server error"); }
+    const data = await res.json();
+
+    onExtractDone(data, `File: ${file.name}`);
+  } catch (e) {
+    onExtractError(e.message);
+  }
+}
+
+async function doExtractUrl() {
+  const url = urlInput.value.trim();
+  if (!url) return;
+
+  resetUI();
+  progressTitle.textContent = "DOWNLOADING VIDEO";
+  progressStatus.textContent = "DOWNLOADING...";
+
+  try {
+    const res = await fetch(`${API_BASE}/extract-url`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url })
+    });
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Server error"); }
+    const data = await res.json();
+
+    const label = data.video_title
+      ? `${data.platform || "Video"}: ${data.video_title}`
+      : `URL: ${url.slice(0, 60)}…`;
+    onExtractDone(data, label);
+  } catch (e) {
+    onExtractError(e.message);
+  }
+}
+
+function onExtractDone(data, sourceLabel) {
+  progressSection.querySelector(".progress-bar-track").classList.remove("progress-indeterminate");
+  progressFill.style.width = "100%";
+  progressStatus.textContent = "DONE";
+
+  currentSession = data.session_id;
+  allFrames = data.frames;
+  filteredFrames = [...allFrames];
+
+  document.getElementById("statFrames").textContent = data.total_frames.toLocaleString();
+  document.getElementById("statFps").textContent = data.fps;
+  document.getElementById("statRes").textContent = data.resolution;
+  document.getElementById("statDuration").textContent = data.duration;
+  document.getElementById("statElapsed").textContent = data.elapsed_sec + "s";
+  statsGrid.classList.add("show");
+
+  sourceInfoText.textContent = sourceLabel;
+  sourceInfo.classList.add("show");
+
+  totalCount.textContent = allFrames.length;
+  displayedCount = 0;
+  framesSection.classList.add("show");
+  renderNextBatch();
+  resetBtn.classList.add("show");
+}
+
+function onExtractError(msg) {
+  progressSection.querySelector(".progress-bar-track").classList.remove("progress-indeterminate");
+  progressStatus.textContent = "ERROR";
+  showToast(msg || "Failed to extract frames.");
+  extractBtn.disabled = false;
+  resetBtn.classList.add("show");
+}
+
+// ── Render frames ─────────────────────────────────────────────────────────────
+function renderNextBatch() {
+  const end = Math.min(displayedCount + BATCH_SIZE, filteredFrames.length);
+  const fragment = document.createDocumentFragment();
+
+  for (let i = displayedCount; i < end; i++) {
+    const src = API_BASE + filteredFrames[i];
+    const frameNum = filteredFrames[i].match(/frame_(\d+)/)?.[1] || String(i).padStart(6, "0");
+    const globalIndex = allFrames.indexOf(filteredFrames[i]);
+
+    const item = document.createElement("div");
+    item.className = "frame-item";
+    item.dataset.index = globalIndex;
+
+    const img = document.createElement("img");
+    img.src = src; img.alt = `Frame ${frameNum}`; img.loading = "lazy";
+    img.onload = () => img.classList.add("loaded");
+
+    const overlay = document.createElement("div");
+    overlay.className = "frame-overlay";
+    overlay.innerHTML = `<span class="frame-num">#${parseInt(frameNum).toLocaleString()}</span>`;
+
+    const dlBtn = document.createElement("button");
+    dlBtn.className = "frame-dl-btn"; dlBtn.title = "Download frame";
+    dlBtn.innerHTML = `<svg viewBox="0 0 16 16"><path d="M8 2v8M5 7l3 3 3-3M3 12h10" stroke="#0a0a0a" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>`;
+    dlBtn.addEventListener("click", e => { e.stopPropagation(); downloadFrame(src, `frame_${frameNum}.jpg`); });
+
+    item.appendChild(img); item.appendChild(overlay); item.appendChild(dlBtn);
+    item.addEventListener("click", () => openLightbox(globalIndex));
+    fragment.appendChild(item);
+  }
+
+  framesGrid.appendChild(fragment);
+  displayedCount = end;
+  showingCount.textContent = displayedCount;
+
+  if (displayedCount < filteredFrames.length) {
+    loadMoreZone.classList.add("show");
+    loadMoreInfo.textContent = `${(filteredFrames.length - displayedCount).toLocaleString()} frames remaining`;
+  } else {
+    loadMoreZone.classList.remove("show");
+  }
+}
+
+loadMoreBtn.addEventListener("click", renderNextBatch);
+
+function downloadFrame(src, name) {
+  const a = document.createElement("a");
+  a.href = src; a.download = name; a.target = "_blank"; a.click();
+}
+
+filterInput.addEventListener("input", () => {
+  clearTimeout(filterTimeout);
+  filterTimeout = setTimeout(() => {
+    const val = filterInput.value.trim();
+    filteredFrames = !val ? [...allFrames] : allFrames.filter(f => {
+      const n = parseInt(f.match(/frame_(\d+)/)?.[1] || "0");
+      return String(n).includes(String(parseInt(val)));
+    });
+    framesGrid.innerHTML = ""; displayedCount = 0;
+    totalCount.textContent = filteredFrames.length;
+    renderNextBatch();
+  }, 300);
+});
+
+document.querySelectorAll(".size-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".size-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    framesGrid.className = `frames-grid size-${btn.dataset.size}`;
+  });
+});
+
+downloadAllBtn.addEventListener("click", () => {
+  if (!allFrames.length) return;
+  let i = 0;
+  const interval = setInterval(() => {
+    if (i >= allFrames.length) { clearInterval(interval); return; }
+    downloadFrame(API_BASE + allFrames[i], `frame_${String(i).padStart(6,"0")}.jpg`);
+    i++;
+  }, 80);
+});
+
+// ── Lightbox ──────────────────────────────────────────────────────────────────
+function openLightbox(index) {
+  lbIndex = index;
+  lbImage.src = API_BASE + allFrames[index];
+  const frameNum = allFrames[index].match(/frame_(\d+)/)?.[1] || "000000";
+  lbFrameId.textContent = `FRAME ${parseInt(frameNum).toLocaleString()}`;
+  lightbox.classList.add("show");
+  document.body.style.overflow = "hidden";
+}
+
+lbClose.addEventListener("click", closeLightbox);
+lightbox.addEventListener("click", e => { if (e.target === lightbox) closeLightbox(); });
+function closeLightbox() { lightbox.classList.remove("show"); document.body.style.overflow = ""; }
+lbPrev.addEventListener("click", () => { if (lbIndex > 0) openLightbox(lbIndex - 1); });
+lbNext.addEventListener("click", () => { if (lbIndex < allFrames.length - 1) openLightbox(lbIndex + 1); });
+
+document.addEventListener("keydown", e => {
+  if (!lightbox.classList.contains("show")) return;
+  if (e.key === "ArrowLeft") lbPrev.click();
+  if (e.key === "ArrowRight") lbNext.click();
+  if (e.key === "Escape") closeLightbox();
+});
+
+resetBtn.addEventListener("click", async () => {
+  if (currentSession) fetch(`${API_BASE}/cleanup/${currentSession}`, { method: "DELETE" }).catch(() => {});
+  location.reload();
+});
+</script>
+</body>
+</html>
